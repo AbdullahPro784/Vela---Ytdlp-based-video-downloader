@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Settings,
-  Folder,
   Palette,
   Sliders,
   Shield,
@@ -10,14 +9,17 @@ import {
   Keyboard,
   RefreshCw,
   CheckCircle2,
-  AlertTriangle,
   FolderOpen,
   Flame,
   Check,
+  Plus,
+  Trash2,
+  Layers,
 } from 'lucide-react';
 import { useVelaStore } from '../../store/useVelaStore';
 import { FilenameTemplateBuilder } from './FilenameTemplateBuilder';
-import { AppSettings } from '../../types';
+import { AppSettings, ConfigProfile, DownloadMode } from '../../types';
+import { invokeCommand, isTauri } from '../../lib/tauri';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -25,6 +27,11 @@ export const SettingsView: React.FC = () => {
     saveSettings,
     binaryStatus,
     updateYtDlp,
+    profiles,
+    saveProfile,
+    deleteProfile,
+    selectedProfileId,
+    setSelectedProfileId,
   } = useVelaStore();
 
   const [activeTab, setActiveTab] = useState<
@@ -42,14 +49,16 @@ export const SettingsView: React.FC = () => {
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  // Local state for SponsorBlock & Subtitles defaults
-  const [sponsorblockCategories, setSponsorblockCategories] = useState<string[]>([
-    'sponsor',
-    'intro',
-    'outro',
-    'selfpromo',
-    'filler',
-  ]);
+  // Profile Creator State
+  const [newProfileName, setNewProfileName] = useState('');
+  const [newProfileMode, setNewProfileMode] = useState<DownloadMode>('video_audio');
+  const [newProfileQuality, setNewProfileQuality] = useState('1080');
+  const [newProfileContainer, setNewProfileContainer] = useState('mp4');
+  const [newProfileAudioFmt, setNewProfileAudioFmt] = useState('flac');
+
+  useEffect(() => {
+    setForm(settings);
+  }, [settings]);
 
   const handleSave = (newSettings?: Partial<AppSettings>) => {
     const updated = { ...form, ...newSettings };
@@ -57,6 +66,74 @@ export const SettingsView: React.FC = () => {
     saveSettings(updated);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2000);
+  };
+
+  const handlePickFolder = async () => {
+    if (!isTauri()) return;
+    try {
+      const { open } = await import('@tauri-apps/plugin-dialog');
+      const selected = await open({ directory: true, multiple: false });
+      if (typeof selected === 'string' && selected) {
+        handleSave({ default_download_dir: selected });
+      }
+    } catch (e) {
+      console.error('Folder picker error:', e);
+    }
+  };
+
+  const handlePickFile = async (
+    field: 'custom_ytdlp_path' | 'custom_ffmpeg_path' | 'default_browser_cookies',
+    filterName: string,
+    extensions: string[]
+  ) => {
+    if (!isTauri()) return;
+    try {
+      const { open } = await import('@tauri-apps/plugin-dialog');
+      const selected = await open({
+        multiple: false,
+        filters: [{ name: filterName, extensions }],
+      });
+      if (typeof selected === 'string' && selected) {
+        handleSave({ [field]: selected });
+        if (field !== 'default_browser_cookies') {
+          const status = await invokeCommand<any>('get_binary_status');
+          useVelaStore.setState({ binaryStatus: status });
+        }
+      }
+    } catch (e) {
+      console.error('File picker error:', e);
+    }
+  };
+
+  const handleCreateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProfileName.trim()) return;
+    const prof: ConfigProfile = {
+      id: `custom-${Date.now()}`,
+      name: newProfileName.trim(),
+      description:
+        newProfileMode === 'audio_only'
+          ? `Audio Only (${newProfileAudioFmt.toUpperCase()})`
+          : `${newProfileQuality === 'best' ? 'Best' : `${newProfileQuality}p`} (${newProfileContainer.toUpperCase()})`,
+      icon: newProfileMode === 'audio_only' ? 'music' : 'film',
+      is_default: false,
+      options: {
+        mode: newProfileMode,
+        quality: newProfileQuality === 'best' ? undefined : newProfileQuality,
+        container: newProfileContainer,
+        audio_format: newProfileAudioFmt,
+        audio_bitrate: form.default_audio_bitrate || '320k',
+        embed_subs: form.default_embed_subs,
+        embed_metadata: form.default_embed_metadata,
+        embed_thumbnail: form.default_embed_thumbnail,
+        embed_chapters: true,
+        sponsorblock_remove: form.default_sponsorblock_categories,
+        sponsorblock_mark: [],
+      },
+    };
+    await saveProfile(prof);
+    setNewProfileName('');
+    setSelectedProfileId(prof.id);
   };
 
   const handleCheckUpdate = async () => {
@@ -141,6 +218,14 @@ export const SettingsView: React.FC = () => {
                   onBlur={() => handleSave()}
                   className="flex-1 bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-neutral-200"
                 />
+                <button
+                  type="button"
+                  onClick={handlePickFolder}
+                  className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium border border-white/5 shrink-0 transition-colors"
+                >
+                  <FolderOpen className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Browse</span>
+                </button>
               </div>
             </div>
 
@@ -314,12 +399,26 @@ export const SettingsView: React.FC = () => {
             <div className="p-4 rounded-xl bg-neutral-900/60 border border-white/5 space-y-4">
               <h3 className="text-xs font-semibold text-white">Default Format Settings</h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                <div className="space-y-1.5">
+                  <label className="text-neutral-400">Default Mode</label>
+                  <select
+                    className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white"
+                    value={form.default_mode || 'video_audio'}
+                    onChange={(e) => handleSave({ default_mode: e.target.value })}
+                  >
+                    <option value="video_audio">Video + Audio</option>
+                    <option value="video_only">Video Only</option>
+                    <option value="audio_only">Audio Only</option>
+                  </select>
+                </div>
+
                 <div className="space-y-1.5">
                   <label className="text-neutral-400">Default Video Container</label>
                   <select
                     className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white"
-                    defaultValue="mp4"
+                    value={form.default_container || 'mp4'}
+                    onChange={(e) => handleSave({ default_container: e.target.value })}
                   >
                     <option value="mp4">MP4 (Widely Compatible)</option>
                     <option value="mkv">MKV (Best for 4K / Subtitles)</option>
@@ -331,7 +430,8 @@ export const SettingsView: React.FC = () => {
                   <label className="text-neutral-400">Preferred Video Codec</label>
                   <select
                     className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white"
-                    defaultValue="any"
+                    value={form.default_video_codec || 'any'}
+                    onChange={(e) => handleSave({ default_video_codec: e.target.value })}
                   >
                     <option value="any">Auto / Best Quality</option>
                     <option value="h264">H.264 / AVC (Editor Friendly)</option>
@@ -344,12 +444,14 @@ export const SettingsView: React.FC = () => {
                   <label className="text-neutral-400">Default Audio Extraction Format</label>
                   <select
                     className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white"
-                    defaultValue="mp3"
+                    value={form.default_audio_format || 'mp3'}
+                    onChange={(e) => handleSave({ default_audio_format: e.target.value })}
                   >
-                    <option value="mp3">MP3 (320kbps)</option>
+                    <option value="mp3">MP3 (Universal)</option>
                     <option value="flac">FLAC (Lossless Master)</option>
                     <option value="m4a">M4A (Apple AAC)</option>
                     <option value="opus">Opus</option>
+                    <option value="wav">WAV (Uncompressed)</option>
                   </select>
                 </div>
 
@@ -357,7 +459,8 @@ export const SettingsView: React.FC = () => {
                   <label className="text-neutral-400">Default Audio Bitrate</label>
                   <select
                     className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white"
-                    defaultValue="320k"
+                    value={form.default_audio_bitrate || '320k'}
+                    onChange={(e) => handleSave({ default_audio_bitrate: e.target.value })}
                   >
                     <option value="320k">320 kbps (Max)</option>
                     <option value="256k">256 kbps</option>
@@ -367,6 +470,143 @@ export const SettingsView: React.FC = () => {
                   </select>
                 </div>
               </div>
+            </div>
+
+            {/* Configuration Profiles Manager */}
+            <div className="p-4 rounded-xl bg-neutral-900/60 border border-white/5 space-y-4">
+              <div>
+                <h3 className="text-xs font-semibold text-white flex items-center space-x-2">
+                  <Layers className="w-4 h-4 text-indigo-400" />
+                  <span>Configuration Profiles (Presets)</span>
+                </h3>
+                <p className="text-[11px] text-neutral-400 mt-0.5">
+                  Switch active presets or create reusable custom download presets.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                {profiles.map((prof) => {
+                  const isSelected = prof.id === selectedProfileId;
+                  return (
+                    <div
+                      key={prof.id}
+                      className={`p-3 rounded-xl border flex items-center justify-between text-xs transition-all ${
+                        isSelected
+                          ? 'bg-indigo-500/10 border-indigo-500/30'
+                          : 'bg-neutral-950 border-white/5'
+                      }`}
+                    >
+                      <div className="min-w-0 pr-3">
+                        <div className="flex items-center space-x-2">
+                          <span className="font-semibold text-white truncate">{prof.name}</span>
+                          {prof.is_default && (
+                            <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-400">
+                              Built-in
+                            </span>
+                          )}
+                        </div>
+                        {prof.description && (
+                          <p className="text-[11px] text-neutral-400 truncate mt-0.5">{prof.description}</p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center space-x-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedProfileId(prof.id);
+                            handleSave({ default_profile_id: prof.id });
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                            isSelected
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'
+                          }`}
+                        >
+                          {isSelected ? 'Active' : 'Activate'}
+                        </button>
+                        {!prof.is_default && (
+                          <button
+                            type="button"
+                            onClick={() => deleteProfile(prof.id)}
+                            className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-400 hover:bg-neutral-800 transition-colors"
+                            title="Delete custom profile"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Create Custom Preset */}
+              <form onSubmit={handleCreateProfile} className="pt-3 border-t border-white/5 space-y-3 text-xs">
+                <div className="text-[11px] font-semibold text-neutral-300">Create New Preset</div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <input
+                    type="text"
+                    value={newProfileName}
+                    onChange={(e) => setNewProfileName(e.target.value)}
+                    placeholder="Preset name (e.g. 1080p MP4)"
+                    className="sm:col-span-2 bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white placeholder-neutral-400"
+                  />
+                  <select
+                    value={newProfileMode}
+                    onChange={(e) => setNewProfileMode(e.target.value as DownloadMode)}
+                    className="bg-neutral-950 border border-white/10 rounded-xl px-2.5 py-2 text-white"
+                  >
+                    <option value="video_audio">Video + Audio</option>
+                    <option value="video_only">Video Only</option>
+                    <option value="audio_only">Audio Only</option>
+                  </select>
+                  {newProfileMode === 'audio_only' ? (
+                    <select
+                      value={newProfileAudioFmt}
+                      onChange={(e) => setNewProfileAudioFmt(e.target.value)}
+                      className="bg-neutral-950 border border-white/10 rounded-xl px-2.5 py-2 text-white"
+                    >
+                      <option value="mp3">MP3</option>
+                      <option value="flac">FLAC</option>
+                      <option value="m4a">M4A</option>
+                      <option value="opus">Opus</option>
+                      <option value="wav">WAV</option>
+                    </select>
+                  ) : (
+                    <div className="flex space-x-1.5">
+                      <select
+                        value={newProfileQuality}
+                        onChange={(e) => setNewProfileQuality(e.target.value)}
+                        className="flex-1 bg-neutral-950 border border-white/10 rounded-xl px-2 py-2 text-white"
+                      >
+                        <option value="best">Best</option>
+                        <option value="2160">4K</option>
+                        <option value="1440">1440p</option>
+                        <option value="1080">1080p</option>
+                        <option value="720">720p</option>
+                      </select>
+                      <select
+                        value={newProfileContainer}
+                        onChange={(e) => setNewProfileContainer(e.target.value)}
+                        className="bg-neutral-950 border border-white/10 rounded-xl px-2 py-2 text-white"
+                      >
+                        <option value="mp4">MP4</option>
+                        <option value="mkv">MKV</option>
+                        <option value="webm">WebM</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="submit"
+                  disabled={!newProfileName.trim()}
+                  className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Save Preset</span>
+                </button>
+              </form>
             </div>
           </div>
         )}
@@ -394,7 +634,8 @@ export const SettingsView: React.FC = () => {
                   { id: 'selfpromo', label: 'Self-Promotion' },
                   { id: 'filler', label: 'Filler Tangents' },
                 ].map((item) => {
-                  const checked = sponsorblockCategories.includes(item.id);
+                  const activeCategories = form.default_sponsorblock_categories || [];
+                  const checked = activeCategories.includes(item.id);
                   return (
                     <label
                       key={item.id}
@@ -408,11 +649,10 @@ export const SettingsView: React.FC = () => {
                         type="checkbox"
                         checked={checked}
                         onChange={(e) => {
-                          if (e.target.checked) {
-                            setSponsorblockCategories([...sponsorblockCategories, item.id]);
-                          } else {
-                            setSponsorblockCategories(sponsorblockCategories.filter((c) => c !== item.id));
-                          }
+                          const next = e.target.checked
+                            ? [...activeCategories, item.id]
+                            : activeCategories.filter((c) => c !== item.id);
+                          handleSave({ default_sponsorblock_categories: next });
                         }}
                         className="rounded border-white/10 text-emerald-600 focus:ring-0"
                       />
@@ -429,16 +669,31 @@ export const SettingsView: React.FC = () => {
 
               <div className="space-y-2">
                 <label className="flex items-center space-x-2 text-neutral-200 cursor-pointer">
-                  <input type="checkbox" defaultChecked className="rounded border-white/10 text-indigo-600 focus:ring-0" />
-                  <span>Automatically embed subtitles into MP4/MKV files</span>
+                  <input
+                    type="checkbox"
+                    checked={form.default_embed_subs}
+                    onChange={(e) => handleSave({ default_embed_subs: e.target.checked })}
+                    className="rounded border-white/10 text-indigo-600 focus:ring-0"
+                  />
+                  <span>Automatically download &amp; embed subtitles into MP4/MKV files</span>
                 </label>
                 <label className="flex items-center space-x-2 text-neutral-200 cursor-pointer">
-                  <input type="checkbox" defaultChecked className="rounded border-white/10 text-indigo-600 focus:ring-0" />
-                  <span>Embed chapter marks & video metadata</span>
+                  <input
+                    type="checkbox"
+                    checked={form.default_embed_metadata}
+                    onChange={(e) => handleSave({ default_embed_metadata: e.target.checked })}
+                    className="rounded border-white/10 text-indigo-600 focus:ring-0"
+                  />
+                  <span>Embed chapter marks &amp; video metadata</span>
                 </label>
                 <label className="flex items-center space-x-2 text-neutral-200 cursor-pointer">
-                  <input type="checkbox" defaultChecked className="rounded border-white/10 text-indigo-600 focus:ring-0" />
-                  <span>Embed video thumbnail as audio album art</span>
+                  <input
+                    type="checkbox"
+                    checked={form.default_embed_thumbnail}
+                    onChange={(e) => handleSave({ default_embed_thumbnail: e.target.checked })}
+                    className="rounded border-white/10 text-indigo-600 focus:ring-0"
+                  />
+                  <span>Embed video thumbnail as cover / audio album art</span>
                 </label>
               </div>
             </div>
@@ -451,16 +706,31 @@ export const SettingsView: React.FC = () => {
             <div className="p-4 rounded-xl bg-neutral-900/60 border border-white/5 space-y-4 text-xs">
               <h3 className="font-semibold text-white">Network & Proxy Settings</h3>
 
-              <div className="space-y-1.5">
-                <label className="text-neutral-400">Download Rate Limit (Speed Cap)</label>
-                <input
-                  type="text"
-                  value={form.speed_limit || ''}
-                  onChange={(e) => setForm({ ...form, speed_limit: e.target.value })}
-                  onBlur={() => handleSave()}
-                  placeholder="e.g. 5M, 500K (Leave empty for unlimited)"
-                  className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white font-mono"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-neutral-400">Download Rate Limit (Speed Cap)</label>
+                  <input
+                    type="text"
+                    value={form.speed_limit || ''}
+                    onChange={(e) => setForm({ ...form, speed_limit: e.target.value })}
+                    onBlur={() => handleSave()}
+                    placeholder="e.g. 5M, 500K (Leave empty for unlimited)"
+                    className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-neutral-400">IP Protocol Preference</label>
+                  <select
+                    value={form.ip_version || 'auto'}
+                    onChange={(e) => handleSave({ ip_version: e.target.value === 'auto' ? undefined : e.target.value })}
+                    className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white"
+                  >
+                    <option value="auto">Automatic (System Default)</option>
+                    <option value="4">Force IPv4 (Recommended for YouTube)</option>
+                    <option value="6">Force IPv6</option>
+                  </select>
+                </div>
               </div>
 
               <div className="space-y-1.5">
@@ -476,19 +746,46 @@ export const SettingsView: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-neutral-400">Browser Cookie Sync (Age-restricted / Members)</label>
-                <select
-                  value={form.default_browser_cookies || 'none'}
-                  onChange={(e) => handleSave({ default_browser_cookies: e.target.value })}
-                  className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white"
-                >
-                  <option value="none">None (Public Access)</option>
-                  <option value="chrome">Google Chrome</option>
-                  <option value="edge">Microsoft Edge</option>
-                  <option value="firefox">Mozilla Firefox</option>
-                  <option value="brave">Brave</option>
-                  <option value="opera">Opera</option>
-                </select>
+                <label className="text-neutral-400">Cookie Source (Age-restricted / Members / Bot Verification)</label>
+                <div className="flex items-center space-x-2">
+                  <select
+                    value={
+                      !form.default_browser_cookies
+                        ? 'none'
+                        : ['chrome', 'edge', 'firefox', 'brave', 'opera'].includes(form.default_browser_cookies)
+                        ? form.default_browser_cookies
+                        : 'custom'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value === 'custom') {
+                        handlePickFile('default_browser_cookies', 'Cookies TXT', ['txt']);
+                      } else {
+                        handleSave({
+                          default_browser_cookies: e.target.value === 'none' ? undefined : e.target.value,
+                        });
+                      }
+                    }}
+                    className="flex-1 bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-white"
+                  >
+                    <option value="none">None (Public Access)</option>
+                    <option value="firefox">Mozilla Firefox (Recommended)</option>
+                    <option value="chrome">Google Chrome</option>
+                    <option value="edge">Microsoft Edge</option>
+                    <option value="brave">Brave</option>
+                    <option value="opera">Opera</option>
+                    {form.default_browser_cookies &&
+                      !['chrome', 'edge', 'firefox', 'brave', 'opera'].includes(form.default_browser_cookies) && (
+                        <option value="custom">File: {form.default_browser_cookies}</option>
+                      )}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handlePickFile('default_browser_cookies', 'Cookies TXT', ['txt'])}
+                    className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium border border-white/5 shrink-0"
+                  >
+                    Import cookies.txt
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -517,7 +814,7 @@ export const SettingsView: React.FC = () => {
               </div>
 
               {updateMsg && (
-                <div className="p-3 rounded-xl bg-neutral-950 border border-white/10 font-mono text-[11px] text-neutral-200">
+                <div className="p-3 rounded-xl bg-neutral-950 border border-white/10 font-mono text-[11px] text-neutral-200 whitespace-pre-wrap">
                   {updateMsg}
                 </div>
               )}
@@ -572,6 +869,51 @@ export const SettingsView: React.FC = () => {
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                 </div>
               </div>
+
+              {/* Custom Binary Path Overrides */}
+              <div className="pt-3 border-t border-white/5 space-y-3 text-xs">
+                <div className="text-[11px] font-semibold text-neutral-300">Custom Binary Overrides (Optional)</div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-neutral-400">Custom yt-dlp.exe Path</label>
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="text"
+                      value={form.custom_ytdlp_path || ''}
+                      onChange={(e) => setForm({ ...form, custom_ytdlp_path: e.target.value })}
+                      onBlur={() => handleSave()}
+                      placeholder="Leave empty to use bundled yt-dlp"
+                      className="flex-1 bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handlePickFile('custom_ytdlp_path', 'Executables', ['exe'])}
+                      className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-white/5 shrink-0"
+                    >
+                      Browse
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-neutral-400">Custom ffmpeg.exe Path</label>
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="text"
+                      value={form.custom_ffmpeg_path || ''}
+                      onChange={(e) => setForm({ ...form, custom_ffmpeg_path: e.target.value })}
+                      onBlur={() => handleSave()}
+                      placeholder="Leave empty to use bundled ffmpeg"
+                      className="flex-1 bg-neutral-950 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handlePickFile('custom_ffmpeg_path', 'Executables', ['exe'])}
+                      className="px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-white/5 shrink-0"
+                    >
+                      Browse
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -585,6 +927,7 @@ export const SettingsView: React.FC = () => {
                 { key: 'Ctrl + P', desc: 'Open Command Spotlight (Fuzzy Switcher)' },
                 { key: 'Ctrl + T', desc: 'Toggle Embedded yt-dlp Console Terminal' },
                 { key: 'Ctrl + V', desc: 'Paste URL & Quick Inspect' },
+                { key: 'Ctrl + ,', desc: 'Open Vela Settings' },
                 { key: 'ESC', desc: 'Close open dialogs & modals' },
               ].map((hk) => (
                 <div key={hk.key} className="py-2.5 flex items-center justify-between">

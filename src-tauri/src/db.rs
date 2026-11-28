@@ -241,17 +241,31 @@ impl Database {
         if let Some(v) = map.get("speed_limit") { s.speed_limit = if v.is_empty() { None } else { Some(v.clone()) }; }
         if let Some(v) = map.get("default_proxy") { s.default_proxy = if v.is_empty() { None } else { Some(v.clone()) }; }
         if let Some(v) = map.get("default_browser_cookies") { s.default_browser_cookies = if v.is_empty() { None } else { Some(v.clone()) }; }
+        if let Some(v) = map.get("default_mode") { if !v.is_empty() { s.default_mode = v.clone(); } }
+        if let Some(v) = map.get("default_container") { if !v.is_empty() { s.default_container = v.clone(); } }
+        if let Some(v) = map.get("default_video_codec") { if !v.is_empty() { s.default_video_codec = v.clone(); } }
+        if let Some(v) = map.get("default_audio_format") { if !v.is_empty() { s.default_audio_format = v.clone(); } }
+        if let Some(v) = map.get("default_audio_bitrate") { if !v.is_empty() { s.default_audio_bitrate = v.clone(); } }
+        if let Some(v) = map.get("default_sponsorblock_categories") {
+            s.default_sponsorblock_categories = serde_json::from_str(v).unwrap_or_default();
+        }
+        if let Some(v) = map.get("default_embed_subs") { s.default_embed_subs = v == "true"; }
+        if let Some(v) = map.get("default_embed_metadata") { s.default_embed_metadata = v == "true"; }
+        if let Some(v) = map.get("default_embed_thumbnail") { s.default_embed_thumbnail = v == "true"; }
+        if let Some(v) = map.get("ip_version") { s.ip_version = if v.is_empty() { None } else { Some(v.clone()) }; }
 
         Ok(s)
     }
 
     pub fn save_settings(&self, s: &AppSettings) -> Result<()> {
         let conn = self.conn.lock().unwrap();
+        let sb_json = serde_json::to_string(&s.default_sponsorblock_categories).unwrap_or_else(|_| "[]".to_string());
+        let max_conc = s.max_concurrent_downloads.to_string();
         let items = [
             ("default_download_dir", s.default_download_dir.as_str()),
             ("theme", s.theme.as_str()),
             ("accent_color", s.accent_color.as_str()),
-            ("max_concurrent_downloads", &s.max_concurrent_downloads.to_string()),
+            ("max_concurrent_downloads", max_conc.as_str()),
             ("default_filename_template", s.default_filename_template.as_str()),
             ("clipboard_watcher", if s.clipboard_watcher { "true" } else { "false" }),
             ("minimize_to_tray", if s.minimize_to_tray { "true" } else { "false" }),
@@ -263,6 +277,16 @@ impl Database {
             ("speed_limit", s.speed_limit.as_deref().unwrap_or("")),
             ("default_proxy", s.default_proxy.as_deref().unwrap_or("")),
             ("default_browser_cookies", s.default_browser_cookies.as_deref().unwrap_or("")),
+            ("default_mode", s.default_mode.as_str()),
+            ("default_container", s.default_container.as_str()),
+            ("default_video_codec", s.default_video_codec.as_str()),
+            ("default_audio_format", s.default_audio_format.as_str()),
+            ("default_audio_bitrate", s.default_audio_bitrate.as_str()),
+            ("default_sponsorblock_categories", sb_json.as_str()),
+            ("default_embed_subs", if s.default_embed_subs { "true" } else { "false" }),
+            ("default_embed_metadata", if s.default_embed_metadata { "true" } else { "false" }),
+            ("default_embed_thumbnail", if s.default_embed_thumbnail { "true" } else { "false" }),
+            ("ip_version", s.ip_version.as_deref().unwrap_or("")),
         ];
 
         for (k, v) in items {
@@ -598,15 +622,11 @@ impl Database {
 
     pub fn get_logs(&self, download_id: Option<&str>, limit: i64) -> Result<Vec<crate::models::ConsoleLogPayload>> {
         let conn = self.conn.lock().unwrap();
-        let mut query = "SELECT download_id, level, message, timestamp FROM logs ".to_string();
-        if download_id.is_some() {
-            query.push_str("WHERE download_id = ?1 ");
-        }
-        query.push_str("ORDER BY id DESC LIMIT ?2");
-
         let mut items = Vec::new();
         if let Some(did) = download_id {
-            let mut stmt = conn.prepare(&query)?;
+            let mut stmt = conn.prepare(
+                "SELECT download_id, level, message, timestamp FROM logs WHERE download_id = ?1 ORDER BY id DESC LIMIT ?2",
+            )?;
             let rows = stmt.query_map(params![did, limit], |row| {
                 Ok(crate::models::ConsoleLogPayload {
                     download_id: row.get(0)?,
@@ -619,8 +639,10 @@ impl Database {
                 if let Ok(it) = r { items.push(it); }
             }
         } else {
-            let mut stmt = conn.prepare(&query)?;
-            let rows = stmt.query_map(params![ rusqlite::types::Null, limit], |row| {
+            let mut stmt = conn.prepare(
+                "SELECT download_id, level, message, timestamp FROM logs ORDER BY id DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![limit], |row| {
                 Ok(crate::models::ConsoleLogPayload {
                     download_id: row.get(0)?,
                     level: row.get(1)?,
@@ -633,5 +655,29 @@ impl Database {
             }
         }
         Ok(items)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_get_logs_queries_cleanly() {
+        let conn = Connection::open_in_memory().unwrap();
+        let db = Database {
+            conn: Arc::new(Mutex::new(conn)),
+            db_path: PathBuf::from(":memory:"),
+        };
+        db.create_tables().unwrap();
+        db.insert_log(Some("dl-1"), "info", "started").unwrap();
+        db.insert_log(None, "warn", "general warn").unwrap();
+
+        let all = db.get_logs(None, 50).unwrap();
+        assert_eq!(all.len(), 2);
+
+        let filtered = db.get_logs(Some("dl-1"), 50).unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].message, "started");
     }
 }

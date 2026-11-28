@@ -1,5 +1,7 @@
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 pub mod db;
 pub mod models;
@@ -26,8 +28,8 @@ pub struct AppState {
 #[tauri::command]
 async fn fetch_metadata(url: String, state: State<'_, AppState>) -> Result<VideoMetadata, String> {
     let settings = state.db.get_settings().unwrap_or_default();
-    let svc = YtDlpService::new(settings.custom_ytdlp_path, settings.custom_ffmpeg_path);
-    svc.fetch_metadata(&url).await
+    let svc = YtDlpService::new(settings.custom_ytdlp_path.clone(), settings.custom_ffmpeg_path.clone());
+    svc.fetch_metadata(&url, &settings).await
 }
 
 #[tauri::command]
@@ -159,14 +161,55 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle();
             let db = Database::init().expect("Failed to initialize SQLite database");
+
+            // Ensure local AppData yt-dlp binary is synced/upgraded synchronously before serving IPC or starting queue
+            tauri::async_runtime::block_on(UpdaterService::init_local_binaries());
+
             let queue = Arc::new(QueueManager::new(handle.clone(), db.clone()));
 
-            // Setup local appdata binary copy
-            tauri::async_runtime::spawn(async {
-                UpdaterService::init_local_binaries().await;
-            });
+            // Setup System Tray icon and menu
+            if let (Ok(show_i), Ok(quit_i)) = (
+                MenuItem::with_id(handle, "show", "Open Vela", true, None::<&str>),
+                MenuItem::with_id(handle, "quit", "Quit Vela", true, None::<&str>),
+            ) {
+                if let Ok(menu) = Menu::with_items(handle, &[&show_i, &quit_i]) {
+                    let mut tray_builder = TrayIconBuilder::new()
+                        .menu(&menu)
+                        .tooltip("Vela — Modern Desktop Downloader")
+                        .on_menu_event(|app, event| match event.id.as_ref() {
+                            "show" => {
+                                if let Some(w) = app.get_webview_window("main") {
+                                    let _ = w.show();
+                                    let _ = w.set_focus();
+                                }
+                            }
+                            "quit" => {
+                                app.exit(0);
+                            }
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                let app = tray.app_handle();
+                                if let Some(w) = app.get_webview_window("main") {
+                                    let _ = w.show();
+                                    let _ = w.set_focus();
+                                }
+                            }
+                        });
+                    if let Some(icon) = app.default_window_icon() {
+                        tray_builder = tray_builder.icon(icon.clone());
+                    }
+                    let _ = tray_builder.build(handle);
+                }
+            }
 
-            // Start subscription watcher background loop (runs every 10 mins)
+            // Start subscription watcher background loop (checks every 10 mins for due subscriptions)
             let app_clone = handle.clone();
             let db_clone = db.clone();
             let queue_clone = queue.clone();
@@ -174,12 +217,25 @@ pub fn run() {
                 let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(600));
                 loop {
                     interval.tick().await;
-                    let _ = SubscriptionWatcher::check_all(app_clone.clone(), db_clone.clone(), queue_clone.clone()).await;
+                    let _ = SubscriptionWatcher::check_due(app_clone.clone(), db_clone.clone(), queue_clone.clone()).await;
                 }
             });
 
             app.manage(AppState { db, queue });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                if let Some(state) = app.try_state::<AppState>() {
+                    if let Ok(settings) = state.db.get_settings() {
+                        if settings.minimize_to_tray {
+                            api.prevent_close();
+                            let _ = window.hide();
+                        }
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             fetch_metadata,

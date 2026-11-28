@@ -52,15 +52,32 @@ export const CommandSpotlight: React.FC = () => {
     }
   }, [isSpotlightOpen]);
 
-  // Global Ctrl+P & Ctrl+T & Escape listeners
+  // Global Ctrl+P, Ctrl+T, Ctrl+,, Ctrl+V (when outside inputs) & Escape listeners
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setSpotlightOpen(!isSpotlightOpen);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't') {
         e.preventDefault();
         useVelaStore.getState().setTerminalOpen(!useVelaStore.getState().isTerminalOpen);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+        e.preventDefault();
+        setActiveView('settings');
+        setSpotlightOpen(false);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && !inEditable && !isSpotlightOpen) {
+        navigator.clipboard?.readText().then((text) => {
+          const t = text.trim();
+          if (t.startsWith('http://') || t.startsWith('https://')) {
+            setActiveView('downloader');
+            inspectUrl(t);
+          }
+        }).catch(() => {});
       } else if (e.key === 'Escape' && isSpotlightOpen) {
         setSpotlightOpen(false);
       }
@@ -68,7 +85,7 @@ export const CommandSpotlight: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSpotlightOpen, setSpotlightOpen]);
+  }, [isSpotlightOpen, setSpotlightOpen, setActiveView, inspectUrl]);
 
   // Construct actions list
   const actions: ActionItem[] = [
@@ -306,7 +323,7 @@ export const CommandSpotlight: React.FC = () => {
             <span>↵ to select</span>
             <span>ESC to close</span>
           </div>
-          <span className="font-mono text-[10px]">Stacher 7 Parity Spotlight</span>
+          <span className="font-mono text-[10px]">Vela Quick Command</span>
         </div>
       </div>
     </div>

@@ -5,18 +5,26 @@ import { DownloadOptions } from '../../types';
 
 interface BatchImportDialogProps {
   isOpen: boolean;
+  initialText?: string;
   onClose: () => void;
 }
 
 export const BatchImportDialog: React.FC<BatchImportDialogProps> = ({
   isOpen,
+  initialText,
   onClose,
 }) => {
-  const { addDownload, profiles, selectedProfileId } = useVelaStore();
+  const { addDownload, profiles, selectedProfileId, settings } = useVelaStore();
   const currentProfile = profiles.find((p) => p.id === selectedProfileId);
 
-  const [textInput, setTextInput] = useState('');
+  const [textInput, setTextInput] = useState(initialText || '');
   const [queuedCount, setQueuedCount] = useState<number | null>(null);
+
+  React.useEffect(() => {
+    if (isOpen && initialText) {
+      setTextInput(initialText);
+    }
+  }, [isOpen, initialText]);
 
   if (!isOpen) return null;
 
@@ -42,12 +50,25 @@ export const BatchImportDialog: React.FC<BatchImportDialogProps> = ({
 
     if (urls.length === 0) return;
 
-    const baseOpts: DownloadOptions = currentProfile?.options || {
-      mode: 'video_audio',
-      quality: 'best',
-      container: 'mp4',
-      embed_thumbnail: true,
-      embed_metadata: true,
+    const baseOpts: DownloadOptions = {
+      mode: currentProfile?.options.mode || (settings.default_mode as DownloadOptions['mode']) || 'video_audio',
+      quality: currentProfile?.options.quality || 'best',
+      fps: currentProfile?.options.fps,
+      video_codec: currentProfile?.options.video_codec || (settings.default_video_codec === 'any' ? undefined : settings.default_video_codec),
+      container: currentProfile?.options.container || settings.default_container || 'mp4',
+      audio_format: currentProfile?.options.audio_format || settings.default_audio_format || 'mp3',
+      audio_bitrate: currentProfile?.options.audio_bitrate || settings.default_audio_bitrate || '320k',
+      filename_template: settings.default_filename_template,
+      export_gif: false,
+      sponsorblock_remove: currentProfile?.options.sponsorblock_remove || settings.default_sponsorblock_categories || [],
+      sponsorblock_mark: currentProfile?.options.sponsorblock_mark || [],
+      browser_cookies: settings.default_browser_cookies,
+      embed_subs: currentProfile?.options.embed_subs ?? settings.default_embed_subs ?? false,
+      embed_thumbnail: currentProfile?.options.embed_thumbnail ?? settings.default_embed_thumbnail ?? true,
+      embed_metadata: currentProfile?.options.embed_metadata ?? settings.default_embed_metadata ?? true,
+      embed_chapters: currentProfile?.options.embed_chapters ?? true,
+      rate_limit: settings.speed_limit,
+      proxy: settings.default_proxy,
     };
 
     urls.forEach((url) => {

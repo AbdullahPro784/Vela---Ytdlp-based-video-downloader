@@ -2,7 +2,6 @@ import { create } from 'zustand';
 import {
   DownloadItem,
   DownloadOptions,
-  DownloadStatus,
   VideoMetadata,
   ConfigProfile,
   Subscription,
@@ -12,6 +11,36 @@ import {
   ProgressPayload,
 } from '../types';
 import { invokeCommand, listenToEvent } from '../lib/tauri';
+
+function splitShellArgs(input: string): string[] {
+  const args: string[] = [];
+  let current = '';
+  let inQuote: string | null = null;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inQuote) {
+      if (ch === inQuote) {
+        inQuote = null;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"' || ch === "'") {
+      inQuote = ch;
+    } else if (/\s/.test(ch)) {
+      if (current.length > 0) {
+        args.push(current);
+        current = '';
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (current.length > 0) args.push(current);
+  return args;
+}
+
+let listenersAttached = false;
+let clipboardTimer: number | null = null;
 
 export type ActiveView = 'downloader' | 'library' | 'subscriptions' | 'history' | 'settings';
 
@@ -92,6 +121,16 @@ export const useVelaStore = create<VelaState>((set, get) => ({
     custom_ffmpeg_path: undefined,
     pro_mode: false,
     default_profile_id: 'default-video',
+    default_mode: 'video_audio',
+    default_container: 'mp4',
+    default_video_codec: 'any',
+    default_audio_format: 'mp3',
+    default_audio_bitrate: '320k',
+    default_sponsorblock_categories: [],
+    default_embed_subs: false,
+    default_embed_metadata: true,
+    default_embed_thumbnail: true,
+    ip_version: undefined,
   },
   binaryStatus: null,
   logs: [],
@@ -119,7 +158,10 @@ export const useVelaStore = create<VelaState>((set, get) => ({
         invokeCommand<ConsoleLogPayload[]>('get_logs', { limit: 200 }),
       ]);
 
-      const defaultProfile = profiles?.find((p) => p.is_default) || profiles?.[0];
+      const selectedProf = settings?.default_profile_id
+        ? profiles?.find((p) => p.id === settings.default_profile_id)
+        : undefined;
+      const defaultProfile = selectedProf || profiles?.find((p) => p.is_default) || profiles?.[0];
 
       set({
         downloads: downloads || [],
@@ -147,48 +189,75 @@ export const useVelaStore = create<VelaState>((set, get) => ({
       }
       document.documentElement.setAttribute('data-accent', settings?.accent_color || 'indigo');
 
-      // Attach event listeners
-      listenToEvent<ProgressPayload>('download_progress', (payload) => {
-        set((state) => ({
-          downloads: state.downloads.map((item) => {
-            if (item.id === payload.id) {
-              return {
-                ...item,
-                status: payload.status,
-                progress: payload.progress,
-                speed: payload.speed ?? item.speed,
-                eta: payload.eta ?? item.eta,
-                downloaded_bytes: payload.downloaded_bytes || item.downloaded_bytes,
-                total_bytes: payload.total_bytes ?? item.total_bytes,
-                error: payload.status === 'failed' ? payload.message : item.error,
-              };
-            }
-            return item;
-          }),
-        }));
-      });
+      // Attach event listeners once
+      if (!listenersAttached) {
+        listenersAttached = true;
 
-      listenToEvent<ConsoleLogPayload>('download_log', (payload) => {
-        get().appendLog(payload);
-      });
+        listenToEvent<ProgressPayload>('download_progress', (payload) => {
+          set((state) => ({
+            downloads: state.downloads.map((item) => {
+              if (item.id === payload.id) {
+                const clearErr =
+                  payload.status === 'downloading' ||
+                  payload.status === 'queued' ||
+                  payload.status === 'post_processing' ||
+                  payload.status === 'completed';
+                return {
+                  ...item,
+                  status: payload.status,
+                  progress: payload.progress,
+                  speed: payload.speed ?? (payload.status === 'completed' || payload.status === 'failed' ? undefined : item.speed),
+                  eta: payload.eta ?? (payload.status === 'completed' || payload.status === 'failed' ? undefined : item.eta),
+                  downloaded_bytes: payload.downloaded_bytes || item.downloaded_bytes,
+                  total_bytes: payload.total_bytes ?? item.total_bytes,
+                  file_path: payload.file_path ?? item.file_path,
+                  error: payload.status === 'failed' ? payload.message : clearErr ? undefined : item.error,
+                };
+              }
+              return item;
+            }),
+          }));
+        });
 
-      listenToEvent<ConsoleLogPayload>('terminal_output', (payload) => {
-        get().appendLog(payload);
-      });
+        listenToEvent<ConsoleLogPayload>('download_log', (payload) => {
+          get().appendLog(payload);
+        });
 
-      listenToEvent<string>('download_removed', (id) => {
-        set((state) => ({
-          downloads: state.downloads.filter((it) => it.id !== id),
-        }));
-      });
+        listenToEvent<ConsoleLogPayload>('terminal_output', (payload) => {
+          get().appendLog(payload);
+        });
 
-      // Periodic clipboard watcher
+        listenToEvent<string>('download_removed', (id) => {
+          set((state) => ({
+            downloads: state.downloads.filter((it) => it.id !== id),
+          }));
+        });
+      }
+
+      // Periodic clipboard watcher (guarded against duplicates)
+      if (clipboardTimer !== null) {
+        window.clearInterval(clipboardTimer);
+        clipboardTimer = null;
+      }
       if (settings?.clipboard_watcher) {
-        setInterval(async () => {
+        clipboardTimer = window.setInterval(async () => {
           try {
+            if (!get().settings.clipboard_watcher) return;
             if (navigator.clipboard) {
-              const text = await navigator.clipboard.readText();
-              if (text && (text.includes('youtube.com') || text.includes('youtu.be') || text.includes('vimeo.com') || text.includes('tiktok.com') || text.includes('twitch.tv') || text.includes('twitter.com') || text.includes('x.com'))) {
+              const text = (await navigator.clipboard.readText()).trim();
+              const isMediaLink =
+                text.startsWith('http') &&
+                (text.includes('youtube.com') ||
+                  text.includes('youtu.be') ||
+                  text.includes('vimeo.com') ||
+                  text.includes('tiktok.com') ||
+                  text.includes('twitch.tv') ||
+                  text.includes('twitter.com') ||
+                  text.includes('x.com') ||
+                  text.includes('instagram.com') ||
+                  text.includes('reddit.com') ||
+                  text.includes('soundcloud.com'));
+              if (isMediaLink) {
                 if (text !== get().clipboardUrl && text !== get().currentMetadata?.webpage_url) {
                   set({ clipboardUrl: text });
                 }
@@ -295,7 +364,9 @@ export const useVelaStore = create<VelaState>((set, get) => ({
     try {
       await invokeCommand('retry_download', { id });
       set((state) => ({
-        downloads: state.downloads.map((d) => (d.id === id ? { ...d, status: 'queued', error: undefined } : d)),
+        downloads: state.downloads.map((d) =>
+          d.id === id ? { ...d, status: 'queued', progress: 0, downloaded_bytes: 0, error: undefined } : d
+        ),
       }));
     } catch (e) {
       console.error(e);
@@ -402,7 +473,7 @@ export const useVelaStore = create<VelaState>((set, get) => ({
   },
 
   runTerminalCommand: async (cmdStr: string) => {
-    const args = cmdStr.split(' ').filter(Boolean);
+    const args = splitShellArgs(cmdStr);
     return await invokeCommand<string>('run_terminal_command', { args });
   },
 

@@ -55,8 +55,24 @@ impl SystemService {
             .stderr(Stdio::piped());
 
         if let Some(ref ffmpeg) = ytdlp_svc.ffmpeg_path {
-            if let Some(parent) = ffmpeg.parent() {
-                cmd.arg("--ffmpeg-location").arg(parent);
+            let loc = if ffmpeg.is_file() {
+                ffmpeg.clone()
+            } else if let Some(parent) = ffmpeg.parent() {
+                if !parent.as_os_str().is_empty() {
+                    parent.to_path_buf()
+                } else {
+                    ffmpeg.clone()
+                }
+            } else {
+                ffmpeg.clone()
+            };
+            let loc_str = if let Ok(abs) = loc.canonicalize() {
+                abs.to_string_lossy().to_string().trim_start_matches(r"\\?\").to_string()
+            } else {
+                loc.to_string_lossy().to_string()
+            };
+            if !loc_str.is_empty() {
+                cmd.arg("--ffmpeg-location").arg(loc_str);
             }
         }
 

@@ -35,12 +35,33 @@ export const DownloaderView: React.FC = () => {
   const [isBatchOpen, setIsBatchOpen] = useState(() => {
     return new URLSearchParams(window.location.search).get('batch') === '1';
   });
+  const [batchInitialUrls, setBatchInitialUrls] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed'>('all');
+
+  React.useEffect(() => {
+    if (currentMetadata?.is_playlist) {
+      setIsPlaylistOpen(true);
+    }
+  }, [currentMetadata]);
 
   const handleInspect = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputUrl.trim()) return;
-    const meta = await inspectUrl(inputUrl.trim());
+    const raw = inputUrl.trim();
+    if (!raw) return;
+
+    const lines = raw
+      .split(/[\r\n\s]+/)
+      .map((u) => u.trim())
+      .filter((u) => u.startsWith('http://') || u.startsWith('https://'));
+
+    if (lines.length > 1) {
+      setBatchInitialUrls(lines.join('\n'));
+      setInputUrl('');
+      setIsBatchOpen(true);
+      return;
+    }
+
+    const meta = await inspectUrl(raw);
     if (meta?.is_playlist) {
       setIsPlaylistOpen(true);
     }
@@ -50,8 +71,21 @@ export const DownloaderView: React.FC = () => {
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
-        setInputUrl(text);
-        inspectUrl(text);
+        const trimmed = text.trim();
+        const lines = trimmed
+          .split(/[\r\n\s]+/)
+          .map((u) => u.trim())
+          .filter((u) => u.startsWith('http://') || u.startsWith('https://'));
+        if (lines.length > 1) {
+          setBatchInitialUrls(lines.join('\n'));
+          setIsBatchOpen(true);
+        } else {
+          setInputUrl(trimmed);
+          const meta = await inspectUrl(trimmed);
+          if (meta?.is_playlist) {
+            setIsPlaylistOpen(true);
+          }
+        }
       }
     } catch {
       // Ignored
@@ -233,7 +267,11 @@ export const DownloaderView: React.FC = () => {
       {/* Batch Import Dialog */}
       <BatchImportDialog
         isOpen={isBatchOpen}
-        onClose={() => setIsBatchOpen(false)}
+        initialText={batchInitialUrls}
+        onClose={() => {
+          setIsBatchOpen(false);
+          setBatchInitialUrls('');
+        }}
       />
     </div>
   );

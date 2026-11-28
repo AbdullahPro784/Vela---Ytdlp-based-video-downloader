@@ -11,8 +11,10 @@ import {
   FolderOpen,
   Music,
 } from 'lucide-react';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { DownloadItem } from '../../types';
 import { useVelaStore } from '../../store/useVelaStore';
+import { isTauri } from '../../lib/tauri';
 
 interface MediaPlayerModalProps {
   item: DownloadItem;
@@ -34,22 +36,25 @@ export const MediaPlayerModal: React.FC<MediaPlayerModalProps> = ({
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [mediaError, setMediaError] = useState<string | null>(null);
 
   const isAudio = item.options.mode === 'audio_only' || ['mp3', 'm4a', 'flac', 'opus', 'wav'].includes(item.ext.toLowerCase());
 
-  // In Tauri, local media files can be loaded using convertFileSrc or direct path
   const mediaSrc = item.file_path
-    ? `asset://localhost/${encodeURIComponent(item.file_path.replace(/\\/g, '/'))}`
+    ? isTauri()
+      ? convertFileSrc(item.file_path)
+      : item.file_path
     : '';
 
   useEffect(() => {
+    setMediaError(null);
     if (isOpen) {
       setIsPlaying(true);
       videoRef.current?.play().catch(() => setIsPlaying(false));
     } else {
       setIsPlaying(false);
     }
-  }, [isOpen]);
+  }, [isOpen, item.file_path]);
 
   if (!isOpen) return null;
 
@@ -126,7 +131,21 @@ export const MediaPlayerModal: React.FC<MediaPlayerModalProps> = ({
 
         {/* Player Media Container */}
         <div className="relative bg-black flex items-center justify-center min-h-[380px] max-h-[520px] overflow-hidden">
-          {isAudio ? (
+          {mediaError || !mediaSrc ? (
+            <div className="flex flex-col items-center justify-center p-8 text-center space-y-3 max-w-md">
+              <p className="text-xs text-neutral-300">
+                {mediaError || 'Media file path not found for embedded playback.'}
+              </p>
+              {item.file_path && (
+                <button
+                  onClick={() => openFile(item.file_path!)}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors"
+                >
+                  Open in External Player
+                </button>
+              )}
+            </div>
+          ) : isAudio ? (
             <div className="flex flex-col items-center justify-center p-8 space-y-4">
               <div className="w-32 h-32 rounded-2xl bg-neutral-900 border border-white/10 flex items-center justify-center shadow-2xl shadow-indigo-500/10">
                 {item.thumbnail ? (
@@ -149,6 +168,7 @@ export const MediaPlayerModal: React.FC<MediaPlayerModalProps> = ({
                 onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime || 0)}
                 onLoadedMetadata={() => setDuration(videoRef.current?.duration || item.duration || 0)}
                 onEnded={() => setIsPlaying(false)}
+                onError={() => setMediaError('Built-in WebView player cannot decode this audio format. Try External Player.')}
               />
             </div>
           ) : (
@@ -161,6 +181,7 @@ export const MediaPlayerModal: React.FC<MediaPlayerModalProps> = ({
               onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime || 0)}
               onLoadedMetadata={() => setDuration(videoRef.current?.duration || item.duration || 0)}
               onEnded={() => setIsPlaying(false)}
+              onError={() => setMediaError('Built-in WebView player cannot decode this video codec/container (e.g., MKV/AV1). Try External Player.')}
             />
           )}
         </div>

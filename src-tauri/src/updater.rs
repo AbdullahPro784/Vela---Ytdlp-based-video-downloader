@@ -6,16 +6,58 @@ use crate::ytdlp::YtDlpService;
 pub struct UpdaterService;
 
 impl UpdaterService {
+    fn find_bundled_ytdlp() -> Option<PathBuf> {
+        if let Ok(exe_dir) = std::env::current_exe() {
+            if let Some(dir) = exe_dir.parent() {
+                let candidates = [
+                    dir.join("binaries").join("yt-dlp.exe"),
+                    dir.join("binaries").join("yt-dlp-x86_64-pc-windows-msvc.exe"),
+                    dir.join("yt-dlp.exe"),
+                    dir.join("yt-dlp-x86_64-pc-windows-msvc.exe"),
+                ];
+                for cand in candidates {
+                    if cand.exists() {
+                        return Some(cand);
+                    }
+                }
+            }
+        }
+
+        let dev_candidates = [
+            PathBuf::from("src-tauri/binaries/yt-dlp.exe"),
+            PathBuf::from("src-tauri/binaries/yt-dlp-x86_64-pc-windows-msvc.exe"),
+            PathBuf::from("binaries/yt-dlp.exe"),
+        ];
+        for cand in dev_candidates {
+            if cand.exists() {
+                return Some(cand);
+            }
+        }
+
+        None
+    }
+
     pub async fn init_local_binaries() {
         if let Some(local_data) = dirs::data_local_dir() {
             let vela_bin = local_data.join("Vela").join("bin");
             let _ = std::fs::create_dir_all(&vela_bin);
 
             let local_ytdlp = vela_bin.join("yt-dlp.exe");
-            if !local_ytdlp.exists() {
-                // If bundled sidecar exists, copy it to %LOCALAPPDATA%/Vela/bin/
-                if let Some(bundled) = YtDlpService::find_binary_opt("yt-dlp", None) {
+            if let Some(bundled) = Self::find_bundled_ytdlp() {
+                if !local_ytdlp.exists() {
                     let _ = std::fs::copy(bundled, &local_ytdlp);
+                } else {
+                    // Compare versions so installer upgrades replace outdated local binaries
+                    let (b_ok, b_ver) = Self::probe_version(&bundled, &["--version"]).await;
+                    let (l_ok, l_ver) = Self::probe_version(&local_ytdlp, &["--version"]).await;
+                    let should_replace = match (b_ok, b_ver, l_ok, l_ver) {
+                        (true, Some(bv), true, Some(lv)) => bv > lv,
+                        (true, _, false, _) => true,
+                        _ => false,
+                    };
+                    if should_replace {
+                        let _ = std::fs::copy(bundled, &local_ytdlp);
+                    }
                 }
             }
         }

@@ -74,6 +74,7 @@ impl Default for DownloadStatus {
 pub struct DownloadOptions {
     pub mode: DownloadMode, // VideoAudio, VideoOnly, AudioOnly
     pub quality: Option<String>, // "best", "2160", "1440", "1080", "720", etc.
+    pub fps: Option<String>, // "any", "60", "30"
     pub video_codec: Option<String>, // "any", "h264", "vp9", "av1"
     pub container: Option<String>, // "mp4", "mkv", "webm"
     pub audio_format: Option<String>, // "mp3", "m4a", "flac", "opus", "wav"
@@ -115,6 +116,7 @@ pub struct ProgressPayload {
     pub eta: Option<String>,
     pub downloaded_bytes: u64,
     pub total_bytes: Option<u64>,
+    pub file_path: Option<String>,
     pub message: Option<String>,
 }
 
@@ -192,6 +194,7 @@ pub struct Subscription {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppSettings {
     pub default_download_dir: String,
     pub theme: String, // "dark", "light", "system"
@@ -208,6 +211,16 @@ pub struct AppSettings {
     pub speed_limit: Option<String>,
     pub default_proxy: Option<String>,
     pub default_browser_cookies: Option<String>,
+    pub default_mode: String,
+    pub default_container: String,
+    pub default_video_codec: String,
+    pub default_audio_format: String,
+    pub default_audio_bitrate: String,
+    pub default_sponsorblock_categories: Vec<String>,
+    pub default_embed_subs: bool,
+    pub default_embed_metadata: bool,
+    pub default_embed_thumbnail: bool,
+    pub ip_version: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -233,6 +246,16 @@ impl Default for AppSettings {
             speed_limit: None,
             default_proxy: None,
             default_browser_cookies: None,
+            default_mode: "video_audio".to_string(),
+            default_container: "mp4".to_string(),
+            default_video_codec: "any".to_string(),
+            default_audio_format: "mp3".to_string(),
+            default_audio_bitrate: "320k".to_string(),
+            default_sponsorblock_categories: Vec::new(),
+            default_embed_subs: false,
+            default_embed_metadata: true,
+            default_embed_thumbnail: true,
+            ip_version: None,
         }
     }
 }

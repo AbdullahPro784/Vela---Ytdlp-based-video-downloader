@@ -13,6 +13,7 @@ export type DownloadStatus =
 export interface DownloadOptions {
   mode: DownloadMode;
   quality?: string;
+  fps?: string;
   video_codec?: string;
   container?: string;
   audio_format?: string;
@@ -134,6 +135,16 @@ export interface AppSettings {
   speed_limit?: string;
   default_proxy?: string;
   default_browser_cookies?: string;
+  default_mode: string;
+  default_container: string;
+  default_video_codec: string;
+  default_audio_format: string;
+  default_audio_bitrate: string;
+  default_sponsorblock_categories: string[];
+  default_embed_subs: boolean;
+  default_embed_metadata: boolean;
+  default_embed_thumbnail: boolean;
+  ip_version?: string;
 }
 
 export interface BinaryStatus {
@@ -163,5 +174,6 @@ export interface ProgressPayload {
   eta?: string;
   downloaded_bytes: number;
   total_bytes?: number;
+  file_path?: string;
   message?: string;
 }

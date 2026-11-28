@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.2.0", features = [] }
 
 [dependencies]
-tauri = { version = "2.2.0", features = ["tray-icon"] }
+tauri = { version = "2.2.0", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-shell = "2.2.0"
 tauri-plugin-dialog = "2.2.0"
 tauri-plugin-notification = "2.2.0"
@@ -27,4 +27,3 @@ regex = "1.11"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6.0"
 uuid = { version = "1.13", features = ["v4", "serde"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

@@ -21,7 +21,7 @@ export const PlaylistDialog: React.FC<PlaylistDialogProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { addDownload, profiles, selectedProfileId } = useVelaStore();
+  const { addDownload, profiles, selectedProfileId, settings } = useVelaStore();
   const currentProfile = profiles.find((p) => p.id === selectedProfileId);
 
   const entries = metadata.playlist_entries || [];
@@ -29,6 +29,10 @@ export const PlaylistDialog: React.FC<PlaylistDialogProps> = ({
     new Set(entries.map((e) => e.id))
   );
   const [rangeInput, setRangeInput] = useState('');
+
+  React.useEffect(() => {
+    setSelectedIds(new Set((metadata.playlist_entries || []).map((e) => e.id)));
+  }, [metadata.id, metadata.playlist_entries]);
 
   if (!isOpen) return null;
 
@@ -77,12 +81,25 @@ export const PlaylistDialog: React.FC<PlaylistDialogProps> = ({
   };
 
   const handleDownloadSelected = () => {
-    const baseOpts: DownloadOptions = currentProfile?.options || {
-      mode: 'video_audio',
-      quality: 'best',
-      container: 'mp4',
-      embed_thumbnail: true,
-      embed_metadata: true,
+    const baseOpts: DownloadOptions = {
+      mode: currentProfile?.options.mode || (settings.default_mode as DownloadOptions['mode']) || 'video_audio',
+      quality: currentProfile?.options.quality || 'best',
+      fps: currentProfile?.options.fps,
+      video_codec: currentProfile?.options.video_codec || (settings.default_video_codec === 'any' ? undefined : settings.default_video_codec),
+      container: currentProfile?.options.container || settings.default_container || 'mp4',
+      audio_format: currentProfile?.options.audio_format || settings.default_audio_format || 'mp3',
+      audio_bitrate: currentProfile?.options.audio_bitrate || settings.default_audio_bitrate || '320k',
+      filename_template: settings.default_filename_template,
+      export_gif: false,
+      sponsorblock_remove: currentProfile?.options.sponsorblock_remove || settings.default_sponsorblock_categories || [],
+      sponsorblock_mark: currentProfile?.options.sponsorblock_mark || [],
+      browser_cookies: settings.default_browser_cookies,
+      embed_subs: currentProfile?.options.embed_subs ?? settings.default_embed_subs ?? false,
+      embed_thumbnail: currentProfile?.options.embed_thumbnail ?? settings.default_embed_thumbnail ?? true,
+      embed_metadata: currentProfile?.options.embed_metadata ?? settings.default_embed_metadata ?? true,
+      embed_chapters: currentProfile?.options.embed_chapters ?? true,
+      rate_limit: settings.speed_limit,
+      proxy: settings.default_proxy,
     };
 
     for (const entry of entries) {

@@ -30,9 +30,11 @@ export const DownloadCard: React.FC<DownloadCardProps> = ({ item }) => {
     removeDownload,
     revealFile,
     openFile,
+    logs,
   } = useVelaStore();
 
   const [showLogModal, setShowLogModal] = useState(false);
+  const itemLogs = logs.filter((l) => l.download_id === item.id);
 
   const formatBytes = (bytes: number) => {
     if (bytes === 0) return '0 B';
@@ -178,8 +180,13 @@ export const DownloadCard: React.FC<DownloadCardProps> = ({ item }) => {
 
       {/* Error message if failed */}
       {item.error && (
-        <div className="text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2.5 py-1.5 rounded-lg truncate">
-          {item.error}
+        <div className="text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/20 px-3 py-2 rounded-lg space-y-1">
+          <div className="break-words whitespace-pre-wrap leading-relaxed">{item.error}</div>
+          {item.error.toLowerCase().includes('not a bot') && (
+            <div className="text-[10px] text-amber-300/90 pt-0.5">
+              Tip: Select Firefox cookies or import a cookies.txt file under Extra Enhancements or Settings → Network &amp; Auth.
+            </div>
+          )}
         </div>
       )}
 
@@ -253,6 +260,14 @@ export const DownloadCard: React.FC<DownloadCardProps> = ({ item }) => {
 
         <div className="flex items-center space-x-1">
           <button
+            onClick={() => setShowLogModal(true)}
+            className="flex items-center space-x-1 px-2 py-1 rounded hover:bg-neutral-800 text-neutral-400 hover:text-indigo-400 transition-colors text-[11px]"
+            title="View Live Log"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Log</span>
+          </button>
+          <button
             onClick={() => removeDownload(item.id)}
             className="p-1.5 rounded hover:bg-neutral-800 text-neutral-400 hover:text-rose-400 transition-colors"
             title="Remove from List"
@@ -261,6 +276,58 @@ export const DownloadCard: React.FC<DownloadCardProps> = ({ item }) => {
           </button>
         </div>
       </div>
+
+      {/* Live Item Log Modal */}
+      {showLogModal && (
+        <div
+          onClick={() => setShowLogModal(false)}
+          className="fixed inset-0 bg-neutral-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-150"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl bg-neutral-900 border border-white/10 rounded-2xl shadow-2xl flex flex-col max-h-[75vh] overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-white/5 flex items-center justify-between bg-neutral-950/50">
+              <div className="min-w-0 pr-4">
+                <h3 className="text-xs font-semibold text-white truncate">Live Download Log — {item.title}</h3>
+                <p className="text-[10px] text-neutral-400 font-mono truncate mt-0.5">{item.url}</p>
+              </div>
+              <button
+                onClick={() => setShowLogModal(false)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 font-mono text-[11px] space-y-1 bg-neutral-950/70 select-text">
+              {itemLogs.length === 0 ? (
+                <div className="text-neutral-400 italic py-6 text-center">No console output recorded for this item yet.</div>
+              ) : (
+                [...itemLogs].reverse().map((l, idx) => (
+                  <div key={idx} className="flex items-start space-x-2 leading-relaxed">
+                    <span className="text-[10px] text-neutral-500 shrink-0">
+                      {new Date(l.timestamp).toLocaleTimeString()}
+                    </span>
+                    <span
+                      className={`break-all ${
+                        l.level === 'error'
+                          ? 'text-rose-400 font-semibold'
+                          : l.level === 'warn'
+                          ? 'text-amber-300'
+                          : l.message.startsWith('$')
+                          ? 'text-indigo-400 font-semibold'
+                          : 'text-neutral-300'
+                      }`}
+                    >
+                      {l.message}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -21,8 +21,37 @@ export const FilenameTemplateBuilder: React.FC<FilenameTemplateBuilderProps> = (
   ];
 
   const handleInsertToken = (token: string) => {
-    onChange(`${value} ${token}`.trim());
+    const trimmed = value.trim();
+    if (!trimmed) {
+      onChange(`${token}.%(ext)s`);
+      return;
+    }
+    if (token === '%(ext)s') {
+      if (!trimmed.includes('%(ext)s')) {
+        onChange(`${trimmed}.%(ext)s`);
+      }
+      return;
+    }
+    const extIdx = trimmed.indexOf('.%(ext)s');
+    if (extIdx !== -1) {
+      const prefix = trimmed.slice(0, extIdx).trim();
+      const suffix = trimmed.slice(extIdx + '.%(ext)s'.length).trim();
+      const combined = [prefix, token, suffix].filter(Boolean).join(' ');
+      onChange(`${combined}.%(ext)s`);
+    } else {
+      onChange(`${trimmed} ${token}.%(ext)s`);
+    }
   };
+
+  // Normalize display preview so it mirrors backend template sanitization
+  let normalizedValue = value.trim();
+  const extTokenIdx = normalizedValue.indexOf('.%(ext)s');
+  if (extTokenIdx !== -1) {
+    const after = normalizedValue.slice(extTokenIdx + '.%(ext)s'.length).trim();
+    if (after) {
+      normalizedValue = `${normalizedValue.slice(0, extTokenIdx).trim()} ${after}.%(ext)s`;
+    }
+  }
 
   // Compile live preview using sample data
   const sampleData: Record<string, string> = {
@@ -35,21 +64,31 @@ export const FilenameTemplateBuilder: React.FC<FilenameTemplateBuilderProps> = (
     '%(ext)s': 'mp4',
   };
 
-  let preview = value;
+  let preview = normalizedValue;
   for (const [k, v] of Object.entries(sampleData)) {
     preview = preview.replaceAll(k, v);
   }
 
   return (
     <div className="space-y-3">
-      {/* Input */}
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full bg-neutral-950 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white placeholder-neutral-400 focus:outline-none focus:border-indigo-500 shadow-inner"
-        placeholder="%(title)s [%(id)s].%(ext)s"
-      />
+      {/* Input + Reset */}
+      <div className="flex items-center space-x-2">
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="flex-1 bg-neutral-950 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white placeholder-neutral-400 focus:outline-none focus:border-indigo-500 shadow-inner"
+          placeholder="%(title)s [%(id)s].%(ext)s"
+        />
+        <button
+          type="button"
+          onClick={() => onChange('%(title)s [%(id)s].%(ext)s')}
+          className="px-3 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-xs font-medium border border-white/5 transition-colors shrink-0"
+          title="Reset template to default"
+        >
+          Reset
+        </button>
+      </div>
 
       {/* Available Token Badges */}
       <div>
