@@ -4,7 +4,7 @@
 #define MyAppName "Vela"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Vela Team"
-#define MyAppURL "https://github.com/vela-downloader/vela"
+#define MyAppURL "https://github.com/AbdullahPro784/Vela---Ytdlp-based-video-downloader"
 #define MyAppExeName "Vela.exe"
 
 [Setup]

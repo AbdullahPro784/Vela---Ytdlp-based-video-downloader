@@ -254,6 +254,7 @@ impl QueueManager {
         let mut stderr_reader = BufReader::new(stderr).lines();
 
         let fallback_regex = Regex::new(r"\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+(?:~?\s*)(\S+)\s+at\s+(\S+)\s+ETA\s+(\S+)").unwrap();
+        let generic_pct_regex = Regex::new(r"\[download\]\s+(\d+(?:\.\d+)?)%").unwrap();
         let dest_regex = Regex::new(r"\[(?:download|Merger)\]\s+Destination:\s+(.+)").unwrap();
         let already_regex = Regex::new(r"\[download\]\s+(.+)\s+has already been downloaded").unwrap();
 
@@ -263,6 +264,7 @@ impl QueueManager {
         let mut current_eta: Option<String> = None;
         let mut downloaded_bytes = 0u64;
         let mut total_bytes: Option<u64> = None;
+        let mut last_error_line: Option<String> = None;
 
         loop {
             tokio::select! {
@@ -287,12 +289,18 @@ impl QueueManager {
                             if line.starts_with("VELA_PROGRESS:") {
                                 let parts: Vec<&str> = line.trim_start_matches("VELA_PROGRESS:").split('|').collect();
                                 if parts.len() >= 5 {
-                                    let pct_str = parts[0].trim().trim_end_matches('%');
-                                    if let Ok(pct) = pct_str.parse::<f32>() {
+                                    let pct_digits: String = parts[0].chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+                                    if let Ok(pct) = pct_digits.parse::<f32>() {
                                         current_progress = pct;
                                     }
-                                    current_speed = Some(parts[1].trim().to_string());
-                                    current_eta = Some(parts[2].trim().to_string());
+                                    let spd = parts[1].trim();
+                                    if !spd.is_empty() && spd != "NA" {
+                                        current_speed = Some(spd.to_string());
+                                    }
+                                    let eta = parts[2].trim();
+                                    if !eta.is_empty() && eta != "NA" {
+                                        current_eta = Some(eta.to_string());
+                                    }
                                     if let Ok(dl) = parts[3].trim().parse::<u64>() {
                                         downloaded_bytes = dl;
                                     }
@@ -313,11 +321,28 @@ impl QueueManager {
                                     });
                                 }
                             } else if let Some(caps) = fallback_regex.captures(&line) {
-                                if let Ok(pct) = caps[1].parse::<f32>() {
+                                let pct_digits: String = caps[1].chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+                                if let Ok(pct) = pct_digits.parse::<f32>() {
                                     current_progress = pct;
                                     current_speed = Some(caps[3].to_string());
                                     current_eta = Some(caps[4].to_string());
 
+                                    let _ = db.update_download_progress(&id, &DownloadStatus::Downloading, current_progress, current_speed.as_deref(), current_eta.as_deref(), downloaded_bytes, total_bytes, detected_file_path.as_deref(), None);
+                                    let _ = app.emit("download_progress", ProgressPayload {
+                                        id: id.clone(),
+                                        status: DownloadStatus::Downloading,
+                                        progress: current_progress,
+                                        speed: current_speed.clone(),
+                                        eta: current_eta.clone(),
+                                        downloaded_bytes,
+                                        total_bytes,
+                                        message: None,
+                                    });
+                                }
+                            } else if let Some(caps) = generic_pct_regex.captures(&line) {
+                                let pct_digits: String = caps[1].chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+                                if let Ok(pct) = pct_digits.parse::<f32>() {
+                                    current_progress = pct;
                                     let _ = db.update_download_progress(&id, &DownloadStatus::Downloading, current_progress, current_speed.as_deref(), current_eta.as_deref(), downloaded_bytes, total_bytes, detected_file_path.as_deref(), None);
                                     let _ = app.emit("download_progress", ProgressPayload {
                                         id: id.clone(),
@@ -357,6 +382,13 @@ impl QueueManager {
                 err_res = stderr_reader.next_line() => {
                     match err_res {
                         Ok(Some(line)) => {
+                            let trimmed = line.trim();
+                            if !trimmed.is_empty()
+                                && !trimmed.contains("DeprecationWarning")
+                                && !trimmed.contains("Deprecated Feature")
+                            {
+                                last_error_line = Some(trimmed.to_string());
+                            }
                             let _ = db.insert_log(Some(&id), "warn", &line);
                             let _ = app.emit("download_log", ConsoleLogPayload {
                                 download_id: Some(id.clone()),
@@ -412,7 +444,9 @@ impl QueueManager {
             });
             let _ = db.insert_log(Some(&id), "info", "Download completed successfully");
         } else {
-            let err_msg = format!("Process exited with status code: {:?}", status.code());
+            let err_msg = last_error_line.unwrap_or_else(|| {
+                format!("Process exited with status code: {:?}", status.code())
+            });
             let _ = db.update_download_progress(&id, &DownloadStatus::Failed, current_progress, None, None, downloaded_bytes, total_bytes, detected_file_path.as_deref(), Some(&err_msg));
             let _ = app.emit("download_progress", ProgressPayload {
                 id: id.clone(),

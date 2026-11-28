@@ -133,11 +133,19 @@ export const useVelaStore = create<VelaState>((set, get) => ({
 
       // Apply initial theme
       const currentTheme = settings?.theme || 'dark';
-      if (currentTheme === 'dark' || (currentTheme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      const isDark =
+        currentTheme === 'dark' ||
+        (currentTheme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      if (isDark) {
         document.documentElement.classList.add('dark');
+        document.documentElement.classList.remove('light');
+        document.documentElement.setAttribute('data-theme', 'dark');
       } else {
+        document.documentElement.classList.add('light');
         document.documentElement.classList.remove('dark');
+        document.documentElement.setAttribute('data-theme', 'light');
       }
+      document.documentElement.setAttribute('data-accent', settings?.accent_color || 'indigo');
 
       // Attach event listeners
       listenToEvent<ProgressPayload>('download_progress', (payload) => {
@@ -364,12 +372,20 @@ export const useVelaStore = create<VelaState>((set, get) => ({
     await invokeCommand('save_settings', { settings });
     set({ settings });
 
-    // Apply theme
-    if (settings.theme === 'dark' || (settings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+    // Apply theme and accent
+    const isDark =
+      settings.theme === 'dark' ||
+      (settings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    if (isDark) {
       document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+      document.documentElement.setAttribute('data-theme', 'dark');
     } else {
+      document.documentElement.classList.add('light');
       document.documentElement.classList.remove('dark');
+      document.documentElement.setAttribute('data-theme', 'light');
     }
+    document.documentElement.setAttribute('data-accent', settings.accent_color || 'indigo');
   },
 
   updateYtDlp: async () => {

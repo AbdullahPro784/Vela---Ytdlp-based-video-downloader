@@ -11,7 +11,44 @@ import { SettingsView } from './components/settings/SettingsView';
 import { useVelaStore } from './store/useVelaStore';
 
 export const App: React.FC = () => {
-  const { activeView, loadInitialData } = useVelaStore();
+  const { activeView, loadInitialData, settings } = useVelaStore();
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const isDark =
+      settings.theme === 'dark' ||
+      (settings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+    if (isDark) {
+      root.classList.add('dark');
+      root.classList.remove('light');
+      root.setAttribute('data-theme', 'dark');
+    } else {
+      root.classList.add('light');
+      root.classList.remove('dark');
+      root.setAttribute('data-theme', 'light');
+    }
+
+    root.setAttribute('data-accent', settings.accent_color || 'indigo');
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleMediaChange = (e: MediaQueryListEvent) => {
+      if (settings.theme === 'system') {
+        if (e.matches) {
+          root.classList.add('dark');
+          root.classList.remove('light');
+          root.setAttribute('data-theme', 'dark');
+        } else {
+          root.classList.add('light');
+          root.classList.remove('dark');
+          root.setAttribute('data-theme', 'light');
+        }
+      }
+    };
+
+    mediaQuery.addEventListener('change', handleMediaChange);
+    return () => mediaQuery.removeEventListener('change', handleMediaChange);
+  }, [settings.theme, settings.accent_color]);
 
   useEffect(() => {
     loadInitialData();
@@ -49,7 +86,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-neutral-950 text-neutral-100 select-none">
+    <div className="flex h-screen w-screen overflow-hidden bg-neutral-950 text-neutral-100 select-none vela-app-container">
       {/* Left Collapsible Sidebar */}
       <Sidebar />
 

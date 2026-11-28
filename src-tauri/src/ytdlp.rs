@@ -86,12 +86,28 @@ impl YtDlpService {
         cmd.arg("-J")
             .arg("--flat-playlist")
             .arg("--no-warnings")
-            .arg("--no-call-home")
+            .arg("--extractor-args").arg("youtube:player_client=android,web,mweb")
             .arg(url);
 
         if let Some(ref ffmpeg) = self.ffmpeg_path {
-            if let Some(parent) = ffmpeg.parent() {
-                cmd.arg("--ffmpeg-location").arg(parent);
+            let loc = if ffmpeg.is_file() {
+                ffmpeg.clone()
+            } else if let Some(parent) = ffmpeg.parent() {
+                if !parent.as_os_str().is_empty() {
+                    parent.to_path_buf()
+                } else {
+                    ffmpeg.clone()
+                }
+            } else {
+                ffmpeg.clone()
+            };
+            let loc_str = if let Ok(abs) = loc.canonicalize() {
+                abs.to_string_lossy().to_string().trim_start_matches(r"\\?\").to_string()
+            } else {
+                loc.to_string_lossy().to_string()
+            };
+            if !loc_str.is_empty() {
+                cmd.arg("--ffmpeg-location").arg(loc_str);
             }
         }
 
@@ -101,8 +117,17 @@ impl YtDlpService {
 
         let output = cmd.output().await.map_err(|e| format!("Failed to run yt-dlp: {}", e))?;
         if !output.status.success() {
-            let err_str = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("yt-dlp error: {}", err_str));
+            let err_raw = String::from_utf8_lossy(&output.stderr);
+            let cleaned: Vec<&str> = err_raw
+                .lines()
+                .filter(|l| !l.contains("Deprecated Feature") && !l.contains("DeprecationWarning"))
+                .collect();
+            let err_msg = if cleaned.is_empty() {
+                err_raw.trim().to_string()
+            } else {
+                cleaned.join("\n").trim().to_string()
+            };
+            return Err(format!("yt-dlp error: {}", err_msg));
         }
 
         let json_str = String::from_utf8_lossy(&output.stdout);
@@ -229,17 +254,36 @@ impl YtDlpService {
 
         // FFmpeg location
         if let Some(ref ffmpeg) = self.ffmpeg_path {
-            if let Some(parent) = ffmpeg.parent() {
+            let loc = if ffmpeg.is_file() {
+                ffmpeg.clone()
+            } else if let Some(parent) = ffmpeg.parent() {
+                if !parent.as_os_str().is_empty() {
+                    parent.to_path_buf()
+                } else {
+                    ffmpeg.clone()
+                }
+            } else {
+                ffmpeg.clone()
+            };
+            let loc_str = if let Ok(abs) = loc.canonicalize() {
+                abs.to_string_lossy().to_string().trim_start_matches(r"\\?\").to_string()
+            } else {
+                loc.to_string_lossy().to_string()
+            };
+            if !loc_str.is_empty() {
                 args.push("--ffmpeg-location".into());
-                args.push(parent.to_string_lossy().to_string());
+                args.push(loc_str);
             }
         }
 
-        // Standard flags for robustness and progress stream
+        // Standard flags for robustness, bot avoidance, and progress stream
         args.push("--newline".into());
         args.push("--no-colors".into());
+        args.push("--no-warnings".into());
+        args.push("--extractor-args".into());
+        args.push("youtube:player_client=android,web,mweb".into());
         args.push("--progress-template".into());
-        args.push("VELA_PROGRESS:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s".into());
+        args.push("download:VELA_PROGRESS:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s".into());
 
         // Mode & Format selection
         if let Some(ref raw_fmt) = opts.raw_format {
@@ -264,24 +308,30 @@ impl YtDlpService {
                 }
                 DownloadMode::VideoOnly => {
                     let quality = opts.quality.as_deref().unwrap_or("best");
-                    let mut format_filter = String::new();
+                    let mut specific_video = String::new();
 
                     if quality != "best" {
-                        format_filter.push_str(&format!("bestvideo[height<={}]", quality));
+                        specific_video.push_str(&format!("bestvideo[height<={}]", quality));
                     } else {
-                        format_filter.push_str("bestvideo");
+                        specific_video.push_str("bestvideo");
                     }
 
                     if let Some(ref codec) = opts.video_codec {
                         match codec.to_lowercase().as_str() {
-                            "h264" => format_filter.push_str("[vcodec^=avc1]"),
-                            "vp9" => format_filter.push_str("[vcodec^=vp09]"),
-                            "av1" => format_filter.push_str("[vcodec^=av01]"),
+                            "h264" => specific_video.push_str("[vcodec^=avc1]"),
+                            "vp9" => specific_video.push_str("[vcodec^=vp09]"),
+                            "av1" => specific_video.push_str("[vcodec^=av01]"),
                             _ => {}
                         }
                     }
 
-                    format_filter.push_str("/bestvideo/best");
+                    let height_fallback = if quality != "best" {
+                        format!("bestvideo[height<={}]/", quality)
+                    } else {
+                        String::new()
+                    };
+
+                    let format_filter = format!("{}/{}{}bestvideo/best", specific_video, height_fallback, "");
                     args.push("-f".into());
                     args.push(format_filter);
 
@@ -292,26 +342,32 @@ impl YtDlpService {
                 }
                 DownloadMode::VideoAudio => {
                     let quality = opts.quality.as_deref().unwrap_or("best");
-                    let mut video_sel = String::new();
+                    let mut specific_video = String::new();
 
                     if quality != "best" {
-                        video_sel.push_str(&format!("bestvideo[height<={}]", quality));
+                        specific_video.push_str(&format!("bestvideo[height<={}]", quality));
                     } else {
-                        video_sel.push_str("bestvideo");
+                        specific_video.push_str("bestvideo");
                     }
 
                     if let Some(ref codec) = opts.video_codec {
                         match codec.to_lowercase().as_str() {
-                            "h264" => video_sel.push_str("[vcodec^=avc1]"),
-                            "vp9" => video_sel.push_str("[vcodec^=vp09]"),
-                            "av1" => video_sel.push_str("[vcodec^=av01]"),
+                            "h264" => specific_video.push_str("[vcodec^=avc1]"),
+                            "vp9" => specific_video.push_str("[vcodec^=vp09]"),
+                            "av1" => specific_video.push_str("[vcodec^=av01]"),
                             _ => {}
                         }
                     }
 
-                    let combined = format!("{}+bestaudio/best", video_sel);
+                    let height_fallback = if quality != "best" {
+                        format!("bestvideo[height<={}]+bestaudio/", quality)
+                    } else {
+                        String::new()
+                    };
+
+                    let format_filter = format!("{}+bestaudio/{}bestvideo+bestaudio/best", specific_video, height_fallback);
                     args.push("-f".into());
-                    args.push(combined);
+                    args.push(format_filter);
 
                     let container = opts.container.as_deref().unwrap_or("mp4");
                     args.push("--merge-output-format".into());
@@ -331,14 +387,18 @@ impl YtDlpService {
         }
 
         // Trimming / Clipping
-        if let (Some(start), Some(end)) = (&opts.trim_start, &opts.trim_end) {
-            if !start.trim().is_empty() || !end.trim().is_empty() {
-                let s = if start.trim().is_empty() { "0" } else { start.trim() };
-                let e = if end.trim().is_empty() { "inf" } else { end.trim() };
-                args.push("--download-sections".into());
-                args.push(format!("*{}-{}", s, e));
-                args.push("--force-keyframes-at-cuts".into());
-            }
+        let has_trim_start = opts.trim_start.as_ref().map(|s| !s.trim().is_empty()).unwrap_or(false);
+        let has_trim_end = opts.trim_end.as_ref().map(|s| !s.trim().is_empty()).unwrap_or(false);
+        if has_trim_start || has_trim_end {
+            let s_raw = opts.trim_start.as_deref().unwrap_or("").trim();
+            let s_val = if s_raw.is_empty() { "0" } else { s_raw };
+            let e_raw = opts.trim_end.as_deref().unwrap_or("").trim();
+            let e_val = if e_raw.is_empty() { "inf" } else { e_raw };
+            let s_clean = s_val.trim_start_matches('*');
+            let e_clean = e_val.trim_start_matches('*');
+            args.push("--download-sections".into());
+            args.push(format!("*{}-{}", s_clean, e_clean));
+            args.push("--force-keyframes-at-cuts".into());
         }
 
         // Browser Cookies
