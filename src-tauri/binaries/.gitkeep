@@ -1,0 +1,2 @@
+# Binaries are ignored by git due to GitHub's 100MB file limit.
+# Place yt-dlp.exe, ffmpeg.exe, and ffprobe.exe here before building.

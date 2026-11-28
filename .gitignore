@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Production & Build outputs
+dist/
+dist-ssr/
+dist-installer/
+*.local
+
+# Tauri & Rust build artifacts
+src-tauri/target/
+src-tauri/gen/
+
+# Bundled sidecar binaries (exceed GitHub's 100 MB file limit)
+src-tauri/binaries/*.exe
+src-tauri/binaries/*-x86_64-pc-windows-msvc.exe
+
+# Database & runtime files
+*.db
+*.sqlite
+*.sqlite-journal
+
+# Temporary & Chrome test profiles
+.temp_chrome_profile/
+*.log
+
+# OS & Editor generated files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
