@@ -84,6 +84,7 @@ export const FormatInspector: React.FC<FormatInspectorProps> = ({
       trim_end: enableTrim ? trimEnd : undefined,
       export_gif: exportGif,
       sponsorblock_remove: sponsorblock,
+      sponsorblock_mark: [],
       browser_cookies: browserCookies === 'none' ? undefined : browserCookies,
       embed_subs: embedSubs,
       embed_thumbnail: embedThumb,

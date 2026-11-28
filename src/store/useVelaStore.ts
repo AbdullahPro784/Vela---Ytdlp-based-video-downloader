@@ -247,8 +247,14 @@ export const useVelaStore = create<VelaState>((set, get) => ({
 
     try {
       await invokeCommand('add_download', { item: newItem });
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Failed to queue download:', err);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      set((state) => ({
+        downloads: state.downloads.map((d) =>
+          d.id === id ? { ...d, status: 'failed', error: `Queue error: ${errMsg}` } : d
+        ),
+      }));
     }
   },
 

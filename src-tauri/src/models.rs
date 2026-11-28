@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DownloadItem {
     pub id: String,
     pub url: String,
@@ -23,6 +24,32 @@ pub struct DownloadItem {
     pub options: DownloadOptions,
 }
 
+impl Default for DownloadItem {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            url: String::new(),
+            title: String::new(),
+            uploader: None,
+            duration: None,
+            thumbnail: None,
+            status: DownloadStatus::Queued,
+            progress: 0.0,
+            speed: None,
+            eta: None,
+            downloaded_bytes: 0,
+            total_bytes: None,
+            file_path: None,
+            format_id: None,
+            ext: "mp4".to_string(),
+            error: None,
+            created_at: String::new(),
+            completed_at: None,
+            options: DownloadOptions::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum DownloadStatus {
@@ -36,7 +63,14 @@ pub enum DownloadStatus {
     Cancelled,
 }
 
+impl Default for DownloadStatus {
+    fn default() -> Self {
+        DownloadStatus::Queued
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct DownloadOptions {
     pub mode: DownloadMode, // VideoAudio, VideoOnly, AudioOnly
     pub quality: Option<String>, // "best", "2160", "1440", "1080", "720", etc.

@@ -86,7 +86,6 @@ impl YtDlpService {
         cmd.arg("-J")
             .arg("--flat-playlist")
             .arg("--no-warnings")
-            .arg("--extractor-args").arg("youtube:player_client=android,web,mweb")
             .arg(url);
 
         if let Some(ref ffmpeg) = self.ffmpeg_path {
@@ -276,12 +275,10 @@ impl YtDlpService {
             }
         }
 
-        // Standard flags for robustness, bot avoidance, and progress stream
+        // Standard flags for robustness and progress stream
         args.push("--newline".into());
         args.push("--no-colors".into());
         args.push("--no-warnings".into());
-        args.push("--extractor-args".into());
-        args.push("youtube:player_client=android,web,mweb".into());
         args.push("--progress-template".into());
         args.push("download:VELA_PROGRESS:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s".into());
 

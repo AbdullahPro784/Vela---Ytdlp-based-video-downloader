@@ -222,7 +222,11 @@ impl Database {
         }
 
         let mut s = AppSettings::default();
-        if let Some(v) = map.get("default_download_dir") { s.default_download_dir = v.clone(); }
+        if let Some(v) = map.get("default_download_dir") {
+            if v != "C:\\Downloads" || std::path::Path::new(v).exists() {
+                s.default_download_dir = v.clone();
+            }
+        }
         if let Some(v) = map.get("theme") { s.theme = v.clone(); }
         if let Some(v) = map.get("accent_color") { s.accent_color = v.clone(); }
         if let Some(v) = map.get("max_concurrent_downloads") { s.max_concurrent_downloads = v.parse().unwrap_or(3); }

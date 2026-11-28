@@ -93,6 +93,10 @@ impl QueueManager {
                                     *active -= 1;
                                 }
                             }
+                            {
+                                let mut items = items_task.lock().await;
+                                items.remove(&id);
+                            }
 
                             // Trigger next item in queue
                             let _ = notify_task.try_send(());
@@ -101,6 +105,25 @@ impl QueueManager {
                     } else {
                         break;
                     }
+                }
+            }
+        });
+
+        let notify_tx_init = notify_tx.clone();
+        let items_init = items.clone();
+        let db_init = db.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Ok(downloads) = db_init.list_downloads(100) {
+                let mut map = items_init.lock().await;
+                let mut has_queued = false;
+                for it in downloads {
+                    if it.status == DownloadStatus::Queued {
+                        map.insert(it.id.clone(), it);
+                        has_queued = true;
+                    }
+                }
+                if has_queued {
+                    let _ = notify_tx_init.try_send(());
                 }
             }
         });
@@ -205,6 +228,9 @@ impl QueueManager {
         settings: AppSettings,
     ) {
         let id = item.id.clone();
+        let out_dir = item.options.output_dir.clone().unwrap_or_else(|| settings.default_download_dir.clone());
+        let _ = std::fs::create_dir_all(&out_dir);
+
         let ytdlp_svc = YtDlpService::new(settings.custom_ytdlp_path.clone(), settings.custom_ffmpeg_path.clone());
         let args = ytdlp_svc.build_args(&item, &settings.default_download_dir);
 
